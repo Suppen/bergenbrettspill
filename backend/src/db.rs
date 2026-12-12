@@ -5,7 +5,7 @@ pub fn setup_db(connection: &Connection) -> Result<()> {
     connection.execute(
         "CREATE TABLE IF NOT EXISTS bgg_games (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        thumbnail_url TEXT NOT NULL,
+        thumbnail_url TEXT,
         bgg_url TEXT NOT NULL,
         title TEXT NOT NULL,
         players_min INTEGER NOT NULL,
@@ -19,22 +19,21 @@ pub fn setup_db(connection: &Connection) -> Result<()> {
     )?;
 
     connection.execute(
-        "CREATE TABLE IF NOT EXISTS bgg_games_mechanics (
-        game_id INTEGER NOT NULL,
-        name TEXT NOT NULL,
-        PRIMARY KEY (game_id, name),
-        FOREIGN KEY (game_id) REFERENCES bgg_games(id) ON DELETE CASCADE
-    )",
-        params![],
-    )?;
-
-    connection.execute(
         "CREATE TABLE IF NOT EXISTS bgg_expands (
         game_id INTEGER NOT NULL,
         expands_game_id INTEGER NOT NULL,
         PRIMARY KEY (game_id, expands_game_id),
         FOREIGN KEY (game_id) REFERENCES bgg_games(id) ON DELETE CASCADE
         -- Note: No foreign key on expands_game_id, as it should be possible for the base game to not be in the db
+    )",
+        params![],
+    )?;
+
+    // Single row: when the BGG collection was last synced
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS bgg_collection_sync (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        synced_time INTEGER NOT NULL
     )",
         params![],
     )?;

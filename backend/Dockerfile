@@ -1,7 +1,10 @@
 # Builder stage
-FROM rust:1.93-bookworm AS builder
+FROM rust:1.100-trixie AS builder
 
-RUN apt-get update && apt-get install -y libpq-dev && rm -rf /var/lib/apt/lists/*
+# libsqlite3-dev/pkg-config: build rusqlite against the system SQLite.
+# No OpenSSL/libpq needed: reqwest 0.13 uses rustls for TLS. Its crypto
+# backend (aws-lc-rs) compiles C code, which the image's toolchain handles.
+RUN apt-get update && apt-get install -y libsqlite3-dev pkg-config && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
@@ -17,9 +20,11 @@ RUN touch src/main.rs src/lib.rs
 RUN cargo build --release
 
 # Runtime stage
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
-RUN apt-get update && apt-get install -y libsqlite3-dev ca-certificates && rm -rf /var/lib/apt/lists/*
+# ca-certificates is required at runtime: reqwest 0.13 verifies TLS via
+# rustls-platform-verifier, which loads the system root certificates.
+RUN apt-get update && apt-get install -y libsqlite3-0 ca-certificates && rm -rf /var/lib/apt/lists/*
 
 RUN useradd -r -s /bin/false appuser
 

@@ -45,3 +45,39 @@ pub async fn get_events() -> Result<Vec<Event>> {
         .map(|edge| edge.node.try_into())
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{DateTime, TimeZone, Utc};
+
+    fn node(date_time: Option<DateTime<Utc>>) -> EventsGroupByUrlnameEventsEdgesNode {
+        EventsGroupByUrlnameEventsEdgesNode {
+            id: "abc123".to_string(),
+            title: "Spillkveld på Nordnes".to_string(),
+            event_url: "https://www.meetup.com/bergen-brettspillklubb/events/abc123".to_string(),
+            date_time,
+            max_tickets: Some(20),
+        }
+    }
+
+    #[test]
+    fn converts_node_to_event() {
+        let time = Utc.with_ymd_and_hms(2025, 1, 15, 17, 30, 0).unwrap();
+
+        let event = Event::try_from(node(Some(time))).unwrap();
+
+        assert_eq!(event.id, "abc123");
+        assert_eq!(event.name, "Spillkveld på Nordnes");
+        assert_eq!(event.time, time);
+        assert_eq!(
+            event.link,
+            "https://www.meetup.com/bergen-brettspillklubb/events/abc123"
+        );
+    }
+
+    #[test]
+    fn rejects_node_without_start_time() {
+        assert!(Event::try_from(node(None)).is_err());
+    }
+}
