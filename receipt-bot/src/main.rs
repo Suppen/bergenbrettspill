@@ -2,10 +2,13 @@ mod apps_script;
 mod bot;
 mod ledger;
 mod receipt;
+mod summary;
 
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
+use chrono::{Datelike, Utc};
+use chrono_tz::Europe::Oslo;
 use serenity::all::{ChannelId, Client, GatewayIntents};
 
 use apps_script::AppsScript;
@@ -28,8 +31,9 @@ async fn main() -> Result<()> {
             println!("Dry run: receipts are printed here, and nothing is sent to Google");
             run(Ledger::DryRun).await
         }
+        Some("summary") => print_summary().await,
         Some(command) => {
-            bail!("Unknown command \"{command}\". Use \"dry-run\", or nothing to run the bot")
+            bail!("Unknown command \"{command}\". Use \"dry-run\", \"summary\", or nothing to run the bot")
         }
     }
 }
@@ -44,6 +48,17 @@ async fn apps_script_ledger() -> Result<Ledger> {
     .await
     .context("Could not connect to Google Drive")?;
     Ok(Ledger::AppsScript(script))
+}
+
+/// Prints the summary for the current month so far, without involving Discord
+async fn print_summary() -> Result<()> {
+    let today = Utc::now().with_timezone(&Oslo).date_naive();
+    let rows = apps_script_ledger().await?.rows().await?.unwrap_or_default();
+    println!(
+        "{}",
+        summary::summarize(&rows, today.year(), today.month())
+    );
+    Ok(())
 }
 
 async fn run(ledger: Ledger) -> Result<()> {

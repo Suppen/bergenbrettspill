@@ -5,12 +5,12 @@
 use std::{sync::Arc, time::Duration};
 
 use anyhow::{anyhow, Context as _, Result};
-use chrono::{DateTime, Datelike, NaiveDate};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime};
 use chrono_tz::Europe::Oslo;
 use serenity::{
     all::{
-        ChannelId, Context, EventHandler, GetMessages, GuildId, Http, Message, MessageId,
-        MessageUpdateEvent, Ready, Timestamp, UserId,
+        ChannelId, Context, CreateAllowedMentions, CreateMessage, EventHandler, GetMessages,
+        GuildId, Http, Message, MessageId, MessageUpdateEvent, Ready, Timestamp, UserId,
     },
     async_trait,
     model::channel::ReactionType,
@@ -19,7 +19,7 @@ use tokio::sync::Mutex;
 
 use crate::{
     ledger::{Attachment, Entry, Ledger},
-    receipt,
+    receipt, summary,
 };
 
 /// The receipt is stored
@@ -30,8 +30,11 @@ const INVALID: char = '❌';
 const RETRYING: char = '⏳';
 
 const SCAN_INTERVAL: Duration = Duration::from_secs(15 * 60);
-/// How far back to look for unhandled messages
-const SCAN_WINDOW: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// How far back to look for unhandled messages. Must be longer than a month, or the monthly summary would be posted again
+/// at the end of it.
+const SCAN_WINDOW: Duration = Duration::from_secs(32 * 24 * 60 * 60);
+/// The monthly summary is posted on the first day of the next month, at this hour in Norway
+const SUMMARY_HOUR: u32 = 9;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const PAGE_SIZE: u8 = 100;
 
@@ -108,6 +111,9 @@ impl Bot {
 
         let year_warning = self.year_warning()?;
         let mut has_warned = false;
+        let due_summary = self.due_summary()?;
+        let summary_title = due_summary.map(|month| summary::title(month.year(), month.month()));
+        let mut has_summarized = false;
         let mut unhandled = Vec::new();
         let mut oldest_seen: Option<MessageId> = None;
         loop {
@@ -124,9 +130,12 @@ impl Bot {
                     .map(|message| message.id),
             );
 
-            has_warned |= page.iter().any(|message| {
-                message.author.id == self.user_id && Some(&message.content) == year_warning.as_ref()
-            });
+            for message in page.iter().filter(|m| m.author.id == self.user_id) {
+                has_warned |= Some(&message.content) == year_warning.as_ref();
+                has_summarized |= summary_title
+                    .as_ref()
+                    .is_some_and(|title| message.content.starts_with(title));
+            }
 
             match page.last() {
                 Some(last)
@@ -148,6 +157,34 @@ impl Bot {
         for id in unhandled.into_iter().rev() {
             self.handle(id, false).await;
         }
+
+        // Last, so it includes any receipts which were just stored
+        if let Some(month) = due_summary.filter(|_| !has_summarized) {
+            self.post_summary(month)
+                .await
+                .context("Could not post the monthly summary")?;
+        }
+        Ok(())
+    }
+
+    /// The month which should have been summarised by now, as a date in it
+    fn due_summary(&self) -> Result<Option<NaiveDate>> {
+        let now = local_time(Timestamp::now())?;
+        let joined = local_date(self.joined_at)?;
+        Ok(month_to_summarize(now, joined, self.year))
+    }
+
+    async fn post_summary(&self, month: NaiveDate) -> Result<()> {
+        let Some(rows) = self.ledger.rows().await? else {
+            return Ok(());
+        };
+        let text = summary::summarize(&rows, month.year(), month.month());
+        // The names are free text, so make sure they can't tag anyone
+        let message = CreateMessage::new()
+            .content(text)
+            .allowed_mentions(CreateAllowedMentions::new());
+        self.channel_id.send_message(&self.http, message).await?;
+        println!("Posted the summary for {}", month.format("%Y-%m"));
         Ok(())
     }
 
@@ -356,12 +393,35 @@ fn year_warning_text(configured_year: i32, current_year: i32) -> String {
     )
 }
 
+/// Finds the month which should have been summarised by now: the previous one, once it's late enough. Returns a date in it.
+fn month_to_summarize(
+    now: NaiveDateTime,
+    joined: NaiveDate,
+    configured_year: i32,
+) -> Option<NaiveDate> {
+    let this_month = now.date().with_day(1)?;
+    let last_month = this_month.pred_opt()?;
+
+    let is_late_enough = now >= this_month.and_hms_opt(SUMMARY_HOUR, 0, 0)?;
+    // Don't summarise months from before the bot was in use
+    let was_present = joined < this_month;
+    // Only the configured year's receipts are available. In January, this is the old year until the setup is updated
+    let is_available = last_month.year() == configured_year;
+
+    (is_late_enough && was_present && is_available).then_some(last_month)
+}
+
 /// The date in Norway
 fn local_date(timestamp: Timestamp) -> Result<NaiveDate> {
+    Ok(local_time(timestamp)?.date())
+}
+
+/// The time in Norway
+fn local_time(timestamp: Timestamp) -> Result<NaiveDateTime> {
     Ok(DateTime::from_timestamp(timestamp.unix_timestamp(), 0)
         .ok_or_else(|| anyhow!("Invalid message timestamp"))?
         .with_timezone(&Oslo)
-        .date_naive())
+        .naive_local())
 }
 
 pub struct Handler(pub Arc<Bot>);
@@ -402,6 +462,24 @@ mod tests {
         let text = year_warning_text(2026, 2027);
         assert!(text.contains("satt opp for 2026"), "{text}");
         assert!(text.contains("er det 2027"), "{text}");
+    }
+
+    #[test]
+    fn summarizes_the_previous_month() {
+        let month = |now: &str, joined: &str, year| {
+            month_to_summarize(now.parse().unwrap(), joined.parse().unwrap(), year)
+                .map(|date| date.format("%Y-%m").to_string())
+        };
+        let january = Some("2027-01".to_string());
+        assert_eq!(month("2027-02-01T08:59:59", "2026-12-29", 2027), None);
+        assert_eq!(month("2027-02-01T09:00:00", "2026-12-29", 2027), january);
+        assert_eq!(month("2027-02-28T23:00:00", "2027-01-31", 2027), january);
+        assert_eq!(month("2027-02-28T23:00:00", "2027-02-01", 2027), None);
+
+        // December is only available until the bot is set up for the new year
+        let december = Some("2026-12".to_string());
+        assert_eq!(month("2027-01-01T09:00:00", "2026-12-29", 2026), december);
+        assert_eq!(month("2027-01-01T09:00:00", "2026-12-29", 2027), None);
     }
 
     #[test]

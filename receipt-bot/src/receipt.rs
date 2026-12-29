@@ -16,8 +16,13 @@ pub struct Receipt {
 
 impl Receipt {
     pub fn paid_by_club(&self) -> bool {
-        self.name.to_lowercase() == CLUB_NAME
+        is_club(&self.name)
     }
+}
+
+/// Whether a name means that the club paid
+pub fn is_club(name: &str) -> bool {
+    name.to_lowercase() == CLUB_NAME
 }
 
 /// An amount of money, in øre
@@ -89,7 +94,7 @@ pub fn parse(text: &str) -> Result<Receipt, ParseError> {
     })
 }
 
-fn parse_amount(text: &str) -> Result<Amount, ParseError> {
+pub fn parse_amount(text: &str) -> Result<Amount, ParseError> {
     let captures = AMOUNT.captures(text).ok_or(ParseError::InvalidAmount)?;
 
     let kroner: u64 = captures["whole"]
@@ -123,7 +128,7 @@ fn trim_separators(text: &str) -> &str {
     text.trim_matches(|c: char| c.is_whitespace() || SEPARATORS.contains(&c))
 }
 
-fn collapse_whitespace(text: &str) -> String {
+pub fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

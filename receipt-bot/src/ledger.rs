@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use crate::{apps_script::AppsScript, receipt::Receipt};
 
-/// The columns in the spreadsheet. Must match `cells`
+/// The columns in the spreadsheet. Must match `cells` and `summary::parse_row`
 const HEADERS: [&str; 8] = [
     "Opplastet dato",
     "Betalingsdato",
@@ -20,6 +20,9 @@ const HEADERS: [&str; 8] = [
     "Refundert",
     "Discord",
 ];
+
+/// The values in a row in the spreadsheet. Dates are strings in ISO format.
+pub type Row = Vec<Value>;
 
 pub struct Attachment {
     pub filename: String,
@@ -65,6 +68,14 @@ impl Ledger {
                 println!("{}", describe(&entry));
                 Ok(())
             }
+        }
+    }
+
+    /// Gets all rows in the spreadsheet, including the header row. There is no spreadsheet in a dry run.
+    pub async fn rows(&self) -> Result<Option<Vec<Row>>> {
+        match self {
+            Self::AppsScript(script) => script.rows().await.map(Some),
+            Self::DryRun => Ok(None),
         }
     }
 }

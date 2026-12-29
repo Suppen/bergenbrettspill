@@ -1,4 +1,4 @@
-//! Client for the Google Apps Script in `apps-script/Code.gs`, which stores receipts in Google Drive
+//! Client for the Google Apps Script in `apps-script/Code.gs`, which stores and lists receipts in Google Drive
 
 use std::time::Duration;
 
@@ -6,6 +6,8 @@ use anyhow::{anyhow, bail, Result};
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{json, Value};
+
+use crate::ledger::Row;
 
 const TIMEOUT: Duration = Duration::from_secs(120);
 /// How much of an unexpected response to include in the error message
@@ -24,6 +26,8 @@ pub struct AppsScript {
 struct ScriptResponse {
     ok: bool,
     error: Option<String>,
+    /// Only present when asked for
+    rows: Option<Vec<Row>>,
 }
 
 impl AppsScript {
@@ -42,21 +46,30 @@ impl AppsScript {
             folder_id,
             spreadsheet_id,
         };
-        script.call(Value::Null).await?;
+        script.call(Value::Null, false).await?;
         Ok(script)
     }
 
     /// Stores a receipt. Does nothing if it's already stored.
     pub async fn store(&self, receipt: Value) -> Result<()> {
-        self.call(receipt).await
+        self.call(receipt, false).await?;
+        Ok(())
     }
 
-    async fn call(&self, receipt: Value) -> Result<()> {
+    /// Gets all rows in the spreadsheet, including the header row
+    pub async fn rows(&self) -> Result<Vec<Row>> {
+        self.call(Value::Null, true).await?.rows.ok_or_else(|| {
+            anyhow!("The Apps Script did not return any rows. Is it updated to the latest version?")
+        })
+    }
+
+    async fn call(&self, receipt: Value, wants_rows: bool) -> Result<ScriptResponse> {
         let request = json!({
             "password": self.password,
             "folderId": self.folder_id,
             "spreadsheetId": self.spreadsheet_id,
             "receipt": receipt,
+            "wantsRows": wants_rows,
         });
         let body = self
             .post(&request)
@@ -79,7 +92,7 @@ impl AppsScript {
     }
 }
 
-fn parse_response(body: &str) -> Result<()> {
+fn parse_response(body: &str) -> Result<ScriptResponse> {
     // If the script isn't deployed correctly, Google responds with a web page
     let response: ScriptResponse = serde_json::from_str(body).map_err(|_| {
         let start: String = body.chars().take(MAX_ERROR_LENGTH).collect();
@@ -95,7 +108,7 @@ fn parse_response(body: &str) -> Result<()> {
             response.error.unwrap_or_default()
         );
     }
-    Ok(())
+    Ok(response)
 }
 
 #[cfg(test)]
@@ -104,7 +117,10 @@ mod tests {
 
     #[test]
     fn parses_responses() {
-        assert!(parse_response(r#"{"ok":true}"#).is_ok());
+        assert!(parse_response(r#"{"ok":true}"#).unwrap().rows.is_none());
+
+        let response = parse_response(r#"{"ok":true,"rows":[["Kari",349.5]]}"#).unwrap();
+        assert_eq!(response.rows, Some(vec![vec![json!("Kari"), json!(349.5)]]));
 
         let error = parse_response(r#"{"ok":false,"error":"Wrong password"}"#).unwrap_err();
         assert!(error.to_string().contains("Wrong password"), "{error}");

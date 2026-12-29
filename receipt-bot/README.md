@@ -1,6 +1,7 @@
 # Receipt Bot
 
-Discord bot which stores receipts posted in a channel in Google Drive, and lists them in a spreadsheet.
+Discord bot which stores receipts posted in a channel in Google Drive, and lists them in a spreadsheet. It also posts a
+monthly summary.
 
 ## Usage
 
@@ -24,6 +25,18 @@ The bot reacts to the message with its status:
 | ⏳       | Waiting. Either storing failed, for example because Google was unavailable, or the bot needs to be [set up for a new year](#new-year). It is retried every 15 minutes |
 
 Messages without files are ignored.
+
+## Monthly summary
+
+On the 1st of each month at 09:00 Norwegian time, or as soon as possible after that, the bot posts a summary with:
+
+- The number of receipts in the previous month, and their total amount, including purchases by `Klubben`
+- What has not been refunded, for each person. This is for the entire year, and includes all rows where `Refundert` is empty
+
+Names are matched without regard to upper and lower case, but are otherwise used as written. `Kari` and `Kari N.` are two
+different people. The summary also lists rows which were left out because the bot can't read them.
+
+To get an updated version of the latest summary, delete it. The bot posts a new one within 15 minutes.
 
 ## Storage
 
@@ -51,7 +64,12 @@ Rows can be sorted and edited freely, but the bot depends on these things:
 ## New year
 
 The bot only stores receipts when `RECEIPT_YEAR` is the current year in Norway. Otherwise it says so in the channel, and
-new receipts get ⏳ and wait. To set it up for the new year, **after the year has started**:
+new receipts get ⏳ and wait.
+
+**Wait until the bot has posted the summary for December**, on January 1st at 09:00. It can't read the old spreadsheet
+after the change. That summary is also the last reminder about receipts from the old year which are not refunded.
+
+To set it up for the new year:
 
 1. Log in to Google Drive with the account which owns the Apps Script. Create a folder for the new year's files, and an empty Google
    Sheets spreadsheet. Their names and locations don't matter to the bot. If another account creates them, share them with
@@ -77,14 +95,14 @@ new receipts get ⏳ and wait. To set it up for the new year, **after the year h
 5. Check that the bot started, with `docker compose logs receipt-bot`. It stops with an error if it can't use the folder
    or the spreadsheet
 
-Waiting receipts are then stored automatically, if they are less than 30 days old. For older ones, edit the text in the
+Waiting receipts are then stored automatically, if they are less than 32 days old. For older ones, edit the text in the
 Discord message, and the bot tries again. All of them go in the new year's spreadsheet, including any from the end of
 December which were not stored in time. Move those manually if needed.
 
 ## Which messages are handled
 
 The bot has no database. It uses its own reactions to know what it has handled. At startup, and every 15 minutes, it
-looks through the last 30 days for messages it missed. Messages from before the bot joined the server are never touched.
+looks through the last 32 days for messages it missed. Messages from before the bot joined the server are never touched.
 
 ## Setup
 
@@ -144,10 +162,14 @@ Use a separate Discord server or channel, and a separate folder and spreadsheet.
 To try the bot without Google, use the `dry-run` command. It only needs the Discord variables and
 `RECEIPT_YEAR`. It replies and reacts in
 Discord as normal, but prints what it would have stored instead of storing it. Messages it marks with ✅ are skipped by
-later runs, including real ones, so don't dry-run in the real channel.
+later runs, including real ones, so don't dry-run in the real channel. There are no monthly summaries in a dry run.
+
+To see the summary for the current month so far, use the `summary` command. It reads the real spreadsheet, but prints the
+summary instead of posting it. It doesn't use Discord.
 
 ```bash
 cargo test
 docker compose -f docker-compose.dev.yml run --rm --build receipt-bot dry-run # From the root directory
+docker compose -f docker-compose.dev.yml run --rm --build receipt-bot summary # From the root directory
 docker compose -f docker-compose.dev.yml --profile receipt-bot up --build receipt-bot # From the root directory
 ```

@@ -1,5 +1,5 @@
 /**
- * Receives receipts from the receipt bot, and stores them in Google Drive.
+ * Receives receipts from the receipt bot, and stores them in Google Drive. Also lets the bot read the list of receipts.
  *
  * This runs in Google Apps Script, not on our server. See receipt-bot/README.md for how to install and update it.
  * The password is in the script property PASSWORD, so it is never part of the code.
@@ -14,11 +14,13 @@ function doPost(event) {
     if (request.password !== password) throw new Error("Wrong password");
 
     const folder = DriveApp.getFolderById(request.folderId);
-    const sheet = SpreadsheetApp.openById(request.spreadsheetId).getSheets()[0];
+    const spreadsheet = SpreadsheetApp.openById(request.spreadsheetId);
+    const sheet = spreadsheet.getSheets()[0];
 
-    // Without a receipt, the bot only wants to know if the configuration works
     if (request.receipt) store(folder, sheet, request.receipt);
+    if (request.wantsRows) return respond({ ok: true, rows: readRows(sheet, spreadsheet.getSpreadsheetTimeZone()) });
 
+    // With neither, the bot only wants to know if the configuration works
     return respond({ ok: true });
   } catch (error) {
     return respond({ ok: false, error: String(error) });
@@ -27,6 +29,16 @@ function doPost(event) {
 
 function respond(response) {
   return ContentService.createTextOutput(JSON.stringify(response)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** Returns the values of all cells, with dates as text like "2027-01-31" */
+function readRows(sheet, timeZone) {
+  return sheet
+    .getDataRange()
+    .getValues()
+    .map((row) =>
+      row.map((value) => (value instanceof Date ? Utilities.formatDate(value, timeZone, "yyyy-MM-dd") : value)),
+    );
 }
 
 /** Stores a receipt. Does nothing if it's already stored, so the bot can safely try again if it's unsure. */
