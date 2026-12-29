@@ -2,15 +2,12 @@ use std::sync::{Arc, Mutex};
 
 use actix_web::{get, web::Data, App, HttpResponse, HttpServer, Responder};
 use bbk_server::{
-    bgg_game::get_bgg_games, bgg_game_repository::BGGGameRepository, db::setup_db,
+    bgg_game::BGGGames, bgg_game_repository::BGGGameRepository, db::setup_db,
     meetup::events::get_events,
 };
 
-// Struct to hold the BGG token and game repository
 struct AppState {
-    bgg_token: String,
-    bgg_game_list_username: String,
-    bgg_game_repository: BGGGameRepository,
+    bgg_games: BGGGames,
 }
 
 #[actix_web::main]
@@ -38,12 +35,16 @@ async fn main() -> std::io::Result<()> {
 
     let shared_db = Arc::new(Mutex::new(db));
 
-    // Create app state with the BGG token and game repository
     let app_state = Data::new(AppState {
-        bgg_game_list_username,
-        bgg_token,
-        bgg_game_repository: BGGGameRepository::new(shared_db),
+        bgg_games: BGGGames::new(
+            BGGGameRepository::new(shared_db),
+            bgg_game_list_username,
+            bgg_token,
+        ),
     });
+
+    // Keep the games cache in sync with BGG in the background
+    app_state.bgg_games.start_sync_timer();
 
     println!("Starting server on port {}", port);
 
@@ -78,13 +79,7 @@ async fn photos() -> impl Responder {
 
 #[get("/games")]
 async fn games(app_state: Data<AppState>) -> impl Responder {
-    match get_bgg_games(
-        &app_state.bgg_game_repository,
-        &app_state.bgg_game_list_username,
-        &app_state.bgg_token,
-    )
-    .await
-    {
+    match app_state.bgg_games.get_all() {
         Ok(games) => HttpResponse::Ok().json(games),
         Err(err) => {
             println!("Error: {}", err);
