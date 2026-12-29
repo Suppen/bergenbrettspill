@@ -22,3 +22,17 @@ services:
     environment:
       BGG_GAME_LIST_USERNAME: ${BGG_GAME_LIST_USERNAME}
       BGG_TOKEN: ${BGG_TOKEN}
+
+  receipt-bot:
+    image: ghcr.io/suppen/bergenbrettspill-receipt-bot:main
+    container_name: bergenbrettspill-receipt-bot
+    init: true
+    restart: unless-stopped
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN}
+      DISCORD_CHANNEL_ID: ${DISCORD_CHANNEL_ID}
+      APPS_SCRIPT_URL: ${APPS_SCRIPT_URL}
+      APPS_SCRIPT_PASSWORD: ${APPS_SCRIPT_PASSWORD}
+      RECEIPT_YEAR: ${RECEIPT_YEAR}
+      GOOGLE_FOLDER_ID: ${GOOGLE_FOLDER_ID}
+      GOOGLE_SPREADSHEET_ID: ${GOOGLE_SPREADSHEET_ID}

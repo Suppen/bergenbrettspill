@@ -40,6 +40,27 @@ services:
       - dev-network
     command: sh -c "cargo watch -x run"
 
+  # Not started by default, as it needs credentials, and must not run against the same channel as the production bot.
+  # Start it with `--profile receipt-bot`
+  receipt-bot:
+    build:
+      context: ./receipt-bot
+      dockerfile: Dockerfile
+    container_name: bergenbrettspill-receipt-bot-dev
+    profiles:
+      - receipt-bot
+    init: true
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN:-}
+      DISCORD_CHANNEL_ID: ${DISCORD_CHANNEL_ID:-}
+      APPS_SCRIPT_URL: ${APPS_SCRIPT_URL:-}
+      APPS_SCRIPT_PASSWORD: ${APPS_SCRIPT_PASSWORD:-}
+      RECEIPT_YEAR: ${RECEIPT_YEAR:-}
+      GOOGLE_FOLDER_ID: ${GOOGLE_FOLDER_ID:-}
+      GOOGLE_SPREADSHEET_ID: ${GOOGLE_SPREADSHEET_ID:-}
+    networks:
+      - dev-network
+
 volumes:
   cargo-cache:
   target-cache:

@@ -10,6 +10,7 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME_FRONTEND: ${{ github.repository }}-frontend
   IMAGE_NAME_BACKEND: ${{ github.repository }}-backend
+  IMAGE_NAME_RECEIPT_BOT: ${{ github.repository }}-receipt-bot
 
 jobs:
   build-and-push:
@@ -57,4 +58,19 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta-backend.outputs.tags }}
           labels: ${{ steps.meta-backend.outputs.labels }}
+          provenance: false
+
+      - name: Extract metadata (tags, labels) for receipt bot
+        id: meta-receipt-bot
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_RECEIPT_BOT }}
+
+      - name: Build and push receipt bot image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./receipt-bot
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta-receipt-bot.outputs.tags }}
+          labels: ${{ steps.meta-receipt-bot.outputs.labels }}
           provenance: false

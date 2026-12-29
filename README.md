@@ -9,12 +9,13 @@ HTML frontend and Rust backend, containerized with Docker.
 /
 ├── frontend/              # Mostly static frontend (HTML, CSS, JS served by nginx)
 ├── backend/               # Rust backend API
-├── docker-compose.dev.yml # Orchestration for both services for development
-├── docker-compose.yml     # Orchestration for both services for production
+├── receipt-bot/           # Discord bot which stores receipts in Google Drive
+├── docker-compose.dev.yml # Orchestration for all services for development
+├── docker-compose.yml     # Orchestration for all services for production
 └── .github/workflows/     # GitHub Actions CI/CD
 ```
 
-See `frontend/README.md` and `backend/README.md` for details on each service.
+See `frontend/README.md`, `backend/README.md` and `receipt-bot/README.md` for details on each service.
 
 ## Quick Start
 
@@ -66,6 +67,8 @@ The following environment variables must be provided, either in a `.env` file or
 | `VOTE_REDIRECT_URL`      | frontend | URL that `/stem` redirects to (for configurable voting forms)    |
 | `BACKEND_URL`            | frontend | Internal URL of the backend service (e.g. `http://backend:3000`) |
 
+The receipt bot has its own set of variables, described in `receipt-bot/README.md`.
+
 **Development Note**: For development, you can use `.env.example` as a template:
 
 ```bash
@@ -79,10 +82,13 @@ Then edit the `.env` file with your actual credentials.
 ```
 Client → Frontend (nginx:80) → static files
                              → /api/* proxied to Backend (Rust:3000) → BGG API / Meetup API
+
+Discord → Receipt bot (Rust) → Google Apps Script → Google Drive / Google Sheets
 ```
 
 - **Frontend**: Static HTML/CSS/JS with nginx. Uses Server Side Includes (SSI) for HTML composition.
 - **Backend**: Rust with Actix-web. Fetches data from BoardGameGeek and Meetup.com, caches in SQLite.
+- **Receipt bot**: Rust with Serenity. Independent of the other services, and only makes outgoing connections.
 
 ## Development Workflow
 
